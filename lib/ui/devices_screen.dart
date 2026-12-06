@@ -298,6 +298,17 @@ class _DevicesScreenState extends State<DevicesScreen> {
               ),
             ],
             const Divider(height: 32),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Pair automatically with devices my devices know'),
+              subtitle: const Text(
+                  'If you pair this device with a second one that is already paired with a third, all three pair with each other and no longer need a relay. Turn off to accept only devices you pair yourself.'),
+              value: c.settings.autoPairIntroduced,
+              onChanged: (v) async {
+                c.settings.autoPairIntroduced = v;
+                await c.saveSettings();
+              },
+            ),
             Text('Paired devices',
                 style: Theme.of(context).textTheme.titleMedium),
             if (c.pairedPeers.isEmpty) const Text('None yet.'),

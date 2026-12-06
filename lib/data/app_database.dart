@@ -21,13 +21,14 @@ class AppDatabase {
     return databaseFactory.openDatabase(
       path,
       options: OpenDatabaseOptions(
-        version: 2,
+        version: 3,
         singleInstance: false,
         onConfigure: (db) async {
           await db.execute('PRAGMA foreign_keys = ON');
         },
         onUpgrade: (db, from, to) async {
           if (from < 2) await _createAttachments(db);
+          if (from < 3) await _createRemovedPeers(db);
         },
         onCreate: (db, v) async {
           await db.execute('''
@@ -55,6 +56,7 @@ CREATE TABLE peers(
   last_seen INTEGER
 )''');
           await _createAttachments(db);
+          await _createRemovedPeers(db);
           // What each paired peer has confirmed to hold, per origin device.
           await db.execute('''
 CREATE TABLE peer_vectors(
@@ -67,6 +69,11 @@ CREATE TABLE peer_vectors(
       ),
     );
   }
+
+  /// Devices the user removed on purpose. Introductions from other paired
+  /// devices never bring these back; pairing one again clears the entry.
+  static Future<void> _createRemovedPeers(DatabaseExecutor db) => db.execute(
+      'CREATE TABLE removed_peers(device_id TEXT PRIMARY KEY, removed_at INTEGER NOT NULL)');
 
   /// Locally held files. A message with kind 'file' and no row here means
   /// "metadata synced, file not downloaded on this device".

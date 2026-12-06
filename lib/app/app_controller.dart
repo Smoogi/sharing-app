@@ -102,6 +102,7 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
       peers: peers,
       messages: messages,
       pairing: pairing,
+      acceptIntroductions: () => settings.autoPairIntroduced,
     );
     store = AttachmentStore(Directory(p.join(dir.path, 'attachments')), db);
     transfers = TransferService(manager: manager, store: store, messages: messages);

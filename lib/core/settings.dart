@@ -24,6 +24,10 @@ class AppSettings {
   /// the app keeps syncing. On by default.
   bool keepInTray = true;
 
+  /// Add devices that an already paired device introduces, so devices paired
+  /// through a common device end up paired with each other. On by default.
+  bool autoPairIntroduced = true;
+
   /// Epoch ms of the last update check (0 = never).
   int lastUpdateCheck = 0;
 
@@ -42,6 +46,9 @@ class AppSettings {
             s.timestampImageNames = j['timestampImageNames'];
           }
           if (j['keepInTray'] is bool) s.keepInTray = j['keepInTray'];
+          if (j['autoPairIntroduced'] is bool) {
+            s.autoPairIntroduced = j['autoPairIntroduced'];
+          }
           if (j['lastUpdateCheck'] is int) s.lastUpdateCheck = j['lastUpdateCheck'];
         }
       }
@@ -57,6 +64,7 @@ class AppSettings {
       'shortImageNames': shortImageNames,
       'timestampImageNames': timestampImageNames,
       'keepInTray': keepInTray,
+      'autoPairIntroduced': autoPairIntroduced,
       'lastUpdateCheck': lastUpdateCheck,
     }));
   }

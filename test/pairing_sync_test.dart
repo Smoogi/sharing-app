@@ -154,10 +154,10 @@ void main() {
     expect(await a.messages.count(), 3);
   });
 
-  test('three devices converge through relay', () async {
+  test('three devices converge through relay (introductions off)', () async {
     final a = await makeNode('A');
-    final b = await makeNode('B');
-    final c = await makeNode('C');
+    final b = await makeNode('B', introductions: false);
+    final c = await makeNode('C', introductions: false);
     for (final n in [a, b, c]) {
       autoDecide(n, true);
     }
@@ -175,6 +175,50 @@ void main() {
     await c.manager.sendText('from C');
     await eventually(() async =>
         (await b.messages.count()) == 2 && (await a.messages.count()) == 2);
+  });
+
+  test('devices paired through a common device pair with each other', () async {
+    final a = await makeNode('A');
+    final b = await makeNode('B');
+    final c = await makeNode('C');
+    for (final n in [a, b, c]) {
+      autoDecide(n, true);
+    }
+    a.pairing.setAccepting(true);
+    await b.manager.pairWithAddress('127.0.0.1', a.transport.port);
+    await c.manager.pairWithAddress('127.0.0.1', a.transport.port);
+    await eventually(() async =>
+        b.manager.isOnline(c.identity.deviceId) &&
+        c.manager.isOnline(b.identity.deviceId));
+    expect((await b.peers.all()).length, 2);
+    expect((await c.peers.all()).length, 2);
+
+    // The common device goes away; B and C still talk directly.
+    await a.manager.stop();
+    await b.manager.sendText('direct');
+    await eventually(() async => (await c.messages.count()) == 1);
+  });
+
+  test('introductions never bring back a device the user removed',
+      () async {
+    final a = await makeNode('A');
+    final b = await makeNode('B');
+    final c = await makeNode('C');
+    for (final n in [a, b, c]) {
+      autoDecide(n, true);
+    }
+    a.pairing.setAccepting(true);
+    await b.manager.pairWithAddress('127.0.0.1', a.transport.port);
+    await eventually(() async => (await b.peers.all()).length == 1);
+    // B removes C before it ever meets it: tombstone blocks the introduction.
+    await b.peers.remove(c.identity.deviceId);
+    await c.manager.pairWithAddress('127.0.0.1', a.transport.port);
+    await eventually(() async => (await c.peers.all()).isNotEmpty);
+    await Future<void>.delayed(const Duration(seconds: 1));
+    expect((await b.peers.all()).map((p) => p.deviceId),
+        [a.identity.deviceId]);
+    // C did accept B (C never removed it), but B refuses, so no session.
+    expect(b.manager.isOnline(c.identity.deviceId), isFalse);
   });
 
   test('device that lost trust is told, not silently connected', () async {

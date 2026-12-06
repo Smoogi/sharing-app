@@ -56,6 +56,7 @@ class ConnectionManager {
     required this.peers,
     required this.messages,
     required this.pairing,
+    this.acceptIntroductions,
     this.reconnectInterval = const Duration(seconds: 6),
     this.keepAliveInterval = const Duration(seconds: 15),
   });
@@ -65,6 +66,10 @@ class ConnectionManager {
   final PeerRepository peers;
   final MessageRepository messages;
   final PairingService pairing;
+
+  /// Whether devices introduced by a paired device are added automatically.
+  /// Null means yes.
+  final bool Function()? acceptIntroductions;
   final Duration reconnectInterval;
   final Duration keepAliveInterval;
 
@@ -247,7 +252,12 @@ class ConnectionManager {
       await ch.send({'t': 'session', 'v': protocolVersion, 'trusted': trusted});
       final first = await ch.receive(timeout: const Duration(seconds: 15));
       if (first == null || first['t'] == 'bye') {
-        if (first?['reason'] == 'not_pairing') {
+        // Right after an introduction the other side may not have added us
+        // yet; the next reconnect attempt succeeds, so stay quiet.
+        final justIntroduced = known != null &&
+            DateTime.now().millisecondsSinceEpoch - known.pairedAt <
+                const Duration(minutes: 2).inMilliseconds;
+        if (first?['reason'] == 'not_pairing' && !justIntroduced) {
           _notice('${ch.remoteName} is not in pairing mode. Open "Pair device" there first.');
         }
         await ch.close();
@@ -300,6 +310,7 @@ class ConnectionManager {
       });
 
       await ch.send({'t': 'sync_hello', 'vector': await messages.vector()});
+      unawaited(_introduceAll());
 
       while (true) {
         final m = await ch.receive();
@@ -333,6 +344,77 @@ class ConnectionManager {
     }
     _sessions[id] = _Session(ch);
     return true;
+  }
+
+  // --- introductions ------------------------------------------------------
+
+  /// Tells every connected peer about the other paired devices (identity key,
+  /// name, last address), so devices that share a common paired device end up
+  /// paired with each other without a relay. Receivers decide whether to
+  /// accept; the connection itself is still authenticated by the key.
+  Future<void> _introduceAll() async {
+    final all = await peers.all();
+    for (final e in _sessions.entries.toList()) {
+      final list = [
+        for (final p in all)
+          if (p.deviceId != e.key && p.lastHost != null && p.lastPort != null)
+            {
+              'id': p.deviceId,
+              'pk': b64(p.publicKey),
+              'n': p.name,
+              'pl': p.platform,
+              'h': p.lastHost,
+              'p': p.lastPort,
+            }
+      ];
+      if (list.isEmpty) continue;
+      try {
+        await e.value.channel.send({'t': 'peers', 'peers': list});
+      } catch (_) {}
+    }
+  }
+
+  Future<void> _onIntroductions(PeerChannel ch, Map<String, dynamic> m) async {
+    if (!(acceptIntroductions?.call() ?? true)) return;
+    final list = m['peers'];
+    if (list is! List) return;
+    var added = 0;
+    for (final raw in list.take(32)) {
+      try {
+        if (raw is! Map) continue;
+        final id = raw['id'];
+        final pkText = raw['pk'];
+        final host = raw['h'];
+        final port = raw['p'];
+        if (id is! String || pkText is! String || host is! String || port is! int) {
+          continue;
+        }
+        if (port <= 0 || port > 65535 || host.isEmpty || host.length > 255) continue;
+        final pk = unb64(pkText);
+        if (pk.length != 32) continue;
+        // The id must be derived from the key, so it cannot be spoofed.
+        if (await DeviceIdentity.deviceIdFor(pk) != id) continue;
+        if (id == identity.deviceId) continue;
+        if (await peers.get(id) != null || await peers.wasRemoved(id)) continue;
+        final name = raw['n'] is String ? (raw['n'] as String) : 'Device';
+        final platform = raw['pl'] is String ? (raw['pl'] as String) : 'unknown';
+        await peers.upsert(Peer(
+          deviceId: id,
+          name: name.length > 64 ? name.substring(0, 64) : name,
+          platform: platform.length > 32 ? platform.substring(0, 32) : platform,
+          publicKey: pk,
+          pairedAt: DateTime.now().millisecondsSinceEpoch,
+          lastHost: host,
+          lastPort: port,
+        ));
+        _notice('Added $name, introduced by ${ch.remoteName}.');
+        added++;
+      } catch (_) {}
+    }
+    if (added > 0) {
+      _state.add(null);
+      unawaited(reconnectNow());
+    }
   }
 
   Future<bool> _pairingFlow(PeerChannel ch, {required bool autoApprove}) async {
@@ -403,6 +485,8 @@ class ConnectionManager {
         }
       case 'vector':
         await peers.mergeVector(peerId, parseVector(m['vector']));
+      case 'peers':
+        await _onIntroductions(ch, m);
       case 'ping':
         break;
       case 'bye':

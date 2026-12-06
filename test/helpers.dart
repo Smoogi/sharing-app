@@ -27,7 +27,10 @@ class TestNode {
 }
 
 Future<TestNode> makeNode(String name,
-    {String? dbPath, DeviceIdentity? identity, bool autoStart = true}) async {
+    {String? dbPath,
+    DeviceIdentity? identity,
+    bool autoStart = true,
+    bool introductions = true}) async {
   final id = identity ?? await DeviceIdentity.generate(name: name);
   final db = await AppDatabase.open(dbPath ?? inMemoryDatabasePath);
   final peers = PeerRepository(db);
@@ -41,6 +44,7 @@ Future<TestNode> makeNode(String name,
     peers: peers,
     messages: msgs,
     pairing: pairing,
+    acceptIntroductions: () => introductions,
     reconnectInterval: const Duration(milliseconds: 300),
     keepAliveInterval: const Duration(seconds: 5),
   );

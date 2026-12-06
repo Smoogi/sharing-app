@@ -65,8 +65,15 @@ class PeerRepository {
           'last_seen': p.lastSeen,
         },
         conflictAlgorithm: ConflictAlgorithm.replace);
+    await _db.delete('removed_peers', where: 'device_id=?', whereArgs: [p.deviceId]);
     _changes.add(null);
   }
+
+  /// True if the user removed this device (it must not be re-added by an
+  /// introduction from another paired device).
+  Future<bool> wasRemoved(String deviceId) async => (await _db.query(
+          'removed_peers', where: 'device_id=?', whereArgs: [deviceId]))
+      .isNotEmpty;
 
   /// Remember where a peer was last reachable (addresses change over time).
   Future<void> touch(String deviceId, {String? host, int? port, String? name}) async {
@@ -87,6 +94,13 @@ class PeerRepository {
     await _db.transaction((t) async {
       await t.delete('peers', where: 'device_id=?', whereArgs: [deviceId]);
       await t.delete('peer_vectors', where: 'peer_id=?', whereArgs: [deviceId]);
+      await t.insert(
+          'removed_peers',
+          {
+            'device_id': deviceId,
+            'removed_at': DateTime.now().millisecondsSinceEpoch,
+          },
+          conflictAlgorithm: ConflictAlgorithm.replace);
     });
     _changes.add(null);
   }
